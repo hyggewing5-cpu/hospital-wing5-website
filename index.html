@@ -1669,11 +1669,27 @@ function moveLink(id, dir) {
   const i = ids.indexOf(String(id)), j = i + (Number(dir) || 0);
   if (i < 0 || j < 0 || j >= ids.length) return;
   const t = ids[i]; ids[i] = ids[j]; ids[j] = t;
-  moving = true;
-  api('reorderItems', ['link', ids, S.pwd], 'กำลังบันทึกลำดับ...').then(r => {
-    moving = false;
-    if (check(r)) { S.links = r.list; render(); }
-  }).catch(() => { moving = false; });
+  const byId = {}; (S.links || []).forEach(l => { byId[String(l.ID)] = l; });
+  /* ทางสำรอง: ถ้า Apps Script ยังเป็นเวอร์ชันเก่าที่ไม่มี reorderItems ให้บันทึกลำดับทีละรายการด้วย saveItem */
+  const viaSaveItem = () => {
+    let chain = Promise.resolve(null);
+    ids.forEach((lid, k) => {
+      const l = byId[lid];
+      if (!l || Number(l.SortOrder) === k + 1) return;
+      chain = chain.then(() => rawCall('saveItem', ['link', { ID: l.ID, Name: l.Name, URL: l.URL, LogoURL: l.LogoURL || '', SortOrder: k + 1 }, S.pwd]))
+        .then(r => { if (r && r.ok === false) throw new Error(r.msg || 'เกิดข้อผิดพลาด'); return r; });
+    });
+    return chain;
+  };
+  moving = true; loading(true, 'กำลังบันทึกลำดับ...');
+  rawCall('reorderItems', ['link', ids, S.pwd])
+    .catch(err => { if (/ไม่รู้จักคำสั่ง/.test((err && err.message) || '')) return viaSaveItem(); throw err; })
+    .then(r => {
+      loading(false); moving = false;
+      if (r && r.ok === false) { toast(r.msg || 'เกิดข้อผิดพลาด', 'err'); return; }
+      if (r && r.list) { S.links = r.list; render(); }
+    })
+    .catch(err => { loading(false); moving = false; toast((err && err.message) || 'เกิดข้อผิดพลาด', 'err'); });
 }
 function delItem(t, id) {
   if (!confirm('ยืนยันการลบข้อมูลนี้?')) return;
