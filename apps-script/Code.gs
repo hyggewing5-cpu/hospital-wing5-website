@@ -117,6 +117,7 @@ const API_FUNCS = {
  saveSettings: saveSettings,
  saveItem: saveItem,
  deleteItem: deleteItem,
+ reorderItems: reorderItems,
  uploadImage: uploadImage,
  uploadDoc: uploadDoc,
  saveRecord: saveRecord,
@@ -462,6 +463,37 @@ function saveItem(type, item, password) {
    }
    upsertRow_(sheetName, row);
    return { ok: true, msg: isNew ? 'บันทึกข้อมูลสำเร็จ' : 'แก้ไขข้อมูลสำเร็จ', list: readRows_(sheetName) };
+ } finally {
+   lock.releaseLock();
+ }
+}
+
+
+// เรียงลำดับรายการใหม่: ids = รหัสรายการเรียงตามที่ต้องการ -> เขียนเลข SortOrder 1..n ในครั้งเดียว
+const REORDER_TYPES = ['link', 'award', 'pr', 'cmd'];
+function reorderItems(type, ids, password) {
+ if (!isAdmin_(password)) return denied_();
+ const sheetName = ITEM_TYPES[type];
+ if (!sheetName || REORDER_TYPES.indexOf(type) < 0 || !Array.isArray(ids)) return { ok: false, msg: 'เกิดข้อผิดพลาด' };
+ const lock = LockService.getScriptLock();
+ lock.waitLock(20000);
+ try {
+   ensureSheets_();
+   const sh = getSS_().getSheetByName(sheetName);
+   if (sh.getLastRow() >= 2) {
+     const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+     const idCol = head.indexOf('ID') + 1, soCol = head.indexOf('SortOrder') + 1;
+     if (idCol > 0 && soCol > 0) {
+       const n = sh.getLastRow() - 1;
+       const rows = sh.getRange(2, idCol, n, 1).getValues();
+       const pos = {};
+       ids.forEach(function (id, i) { pos[String(id)] = i + 1; });
+       let next = ids.length + 1; // รายการที่ไม่อยู่ในรายการส่งมา ต่อท้ายตามลำดับเดิม
+       const out = rows.map(function (r) { const p = pos[String(r[0])]; return [p !== undefined ? p : next++]; });
+       sh.getRange(2, soCol, n, 1).setValues(out);
+     }
+   }
+   return { ok: true, msg: 'บันทึกลำดับสำเร็จ', list: readRows_(sheetName) };
  } finally {
    lock.releaseLock();
  }

@@ -180,6 +180,8 @@ label.f{display:block;font-weight:600;font-size:13.5px;margin-bottom:5px}
 .lk-list{display:flex;flex-direction:column;gap:10px}
 .lkw{display:flex;flex-direction:column;gap:6px}
 .lkw .row{justify-content:flex-end}
+.lkw .mv{min-width:36px;padding-left:10px;padding-right:10px}
+.lkw .mv:disabled{opacity:.35;cursor:default}
 .lk-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.75);border:1px solid var(--line);color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s,box-shadow .15s}
 a.lk-row:hover,button.lk-row:hover{border-color:var(--brand-2);transform:translateX(3px);box-shadow:0 6px 16px var(--sh)}
 button.lk-row{width:100%;font:inherit;text-align:left;cursor:pointer}
@@ -981,7 +983,10 @@ function linksBox() {
   if (!list.length) body = '<p class="sc-empty">ยังไม่มีเว็บไซต์ที่เกี่ยวข้อง — กด "+ เพิ่ม" เพื่อเพิ่ม</p>';
   else if (S.admin) {
     /* โหมดผู้ดูแล: แสดงนิ่ง เพื่อให้กดแก้ไข/ลบได้สะดวก */
-    body = '<div class="lk-list">' + list.map(l => '<div class="lkw">' + row(l) + '<div class="row"><button class="btn ghost sm" data-act="edititem" data-t="link" data-id="' + esc(l.ID) + '">แก้ไข</button><button class="btn danger sm" data-act="delitem" data-t="link" data-id="' + esc(l.ID) + '">ลบ</button></div></div>').join('') + '</div>';
+    body = '<div class="lk-list">' + list.map((l, i) => '<div class="lkw">' + row(l) + '<div class="row">' +
+      '<button class="btn ghost sm mv" data-act="movelink" data-id="' + esc(l.ID) + '" data-dir="-1" title="เลื่อนขึ้น" aria-label="เลื่อนขึ้น"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+      '<button class="btn ghost sm mv" data-act="movelink" data-id="' + esc(l.ID) + '" data-dir="1" title="เลื่อนลง" aria-label="เลื่อนลง"' + (i === list.length - 1 ? ' disabled' : '') + '>▼</button>' +
+      '<button class="btn ghost sm" data-act="edititem" data-t="link" data-id="' + esc(l.ID) + '">แก้ไข</button><button class="btn danger sm" data-act="delitem" data-t="link" data-id="' + esc(l.ID) + '">ลบ</button></div></div>').join('') + '</div>';
   } else body = '<div class="lk-list">' + list.map(row).join('') + '</div>';
   return '<div class="bx"><div class="bx-hd"><h3>' + ico('globe') + 'เว็บไซต์ที่เกี่ยวข้อง</h3>' + adminBtn('additem', '+ เพิ่ม', 'data-t="link"') + '</div><div class="bx-bd">' + body + '</div></div>';
 }
@@ -1656,6 +1661,20 @@ function saveItem(t, id) {
     if (check(r)) { S[LIST[t]] = r.list; closeModal(); toast(r.msg, 'ok'); render(); }
   }).catch(() => {});
 }
+/* เลื่อนลำดับเว็บไซต์ที่เกี่ยวข้อง: สลับตำแหน่งกับรายการข้างเคียง แล้วบันทึกลำดับใหม่ทั้งชุดในครั้งเดียว */
+let moving = false;
+function moveLink(id, dir) {
+  if (moving) return;
+  const ids = sortPeople(S.links || []).map(x => String(x.ID));
+  const i = ids.indexOf(String(id)), j = i + (Number(dir) || 0);
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  const t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+  moving = true;
+  api('reorderItems', ['link', ids, S.pwd], 'กำลังบันทึกลำดับ...').then(r => {
+    moving = false;
+    if (check(r)) { S.links = r.list; render(); }
+  }).catch(() => { moving = false; });
+}
 function delItem(t, id) {
   if (!confirm('ยืนยันการลบข้อมูลนี้?')) return;
   api('deleteItem', [t, id, S.pwd], 'กำลังลบ...').then(r => {
@@ -1845,6 +1864,7 @@ document.addEventListener('click', e => {
     case 'edititem': itemModal(d.t, d.id); break;
     case 'saveitem': saveItem(d.t, d.id); break;
     case 'delitem': delItem(d.t, d.id); break;
+    case 'movelink': moveLink(d.id, d.dir); break;
     case 'savesettings': saveSettings(); break;
     case 'preset': setColor('cSidebar', d.c); liveTheme(); break;
     case 'changepwd': changePwd(); break;
